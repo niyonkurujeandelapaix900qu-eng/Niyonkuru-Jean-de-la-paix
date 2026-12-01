@@ -7,6 +7,7 @@ import {
   Layers,
   ListChecks,
   Lock,
+  Mail,
   Moon,
   Plus,
   Printer,
@@ -16,13 +17,22 @@ import {
   Sun,
   Trash2,
   UserCheck,
+  X,
 } from 'lucide-react';
+import { User } from 'firebase/auth';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AuthGate } from './components/AuthGate';
+import { GmailPanel } from './components/GmailPanel';
 import { RubricSectionCard } from './components/RubricSectionCard';
 import { SettingsModal } from './components/SettingsModal';
 import { BatchPrintSummary, SharedReportView } from './components/StudentReportView';
 import { TimerBar } from './components/TimerBar';
+import {
+  clearCachedGoogleAccessToken,
+  googleLogout,
+  googleSignIn,
+  initGoogleAuth,
+} from './services/googleAuth';
 import {
   calculateEvaluationTotals,
   POST_PROCEDURE_SECTIONS,
@@ -64,9 +74,17 @@ export default function App() {
       : false
   );
   const [showSettings, setShowSettings] = useState(false);
+  const [showGmailModal, setShowGmailModal] = useState(false);
   const [printMode, setPrintMode] = useState<'none' | 'single' | 'batch'>('none');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [feedbackBanner, setFeedbackBanner] = useState<string>('');
+
+  // In-memory Google Workspace OAuth state for Gmail
+  const [googleUser, setGoogleUser] = useState<User | null>(null);
+  const [googleToken, setGoogleToken] = useState<string | null>(null);
+  const [needsGoogleAuth, setNeedsGoogleAuth] = useState(true);
+  const [isGoogleLoggingIn, setIsGoogleLoggingIn] = useState(false);
+  const [googleAuthError, setGoogleAuthError] = useState('');
 
   // Appeal / Reclamation form state (Step 5)
   const [appealReason, setAppealReason] = useState('');
@@ -113,10 +131,61 @@ export default function App() {
     }
   }, [appState.isLocked, currentUser]);
 
+  // Initialize Google Workspace auth state listener (token held in memory only)
+  useEffect(() => {
+    return initGoogleAuth(
+      (user, token) => {
+        setGoogleUser(user);
+        setGoogleToken(token);
+        setNeedsGoogleAuth(false);
+      },
+      () => {
+        setGoogleUser(null);
+        setGoogleToken(null);
+        setNeedsGoogleAuth(true);
+      }
+    );
+  }, []);
+
+  const handleGoogleLogin = useCallback(async () => {
+    setIsGoogleLoggingIn(true);
+    setGoogleAuthError('');
+    try {
+      const { user, accessToken } = await googleSignIn();
+      setGoogleUser(user);
+      setGoogleToken(accessToken);
+      setNeedsGoogleAuth(false);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Unable to sign in with Google. Check your internet connection and pop-up permissions.';
+      setGoogleAuthError(msg);
+      setNeedsGoogleAuth(true);
+    } finally {
+      setIsGoogleLoggingIn(false);
+    }
+  }, []);
+
+  const handleGoogleLogout = useCallback(async () => {
+    await googleLogout();
+    setGoogleUser(null);
+    setGoogleToken(null);
+    setNeedsGoogleAuth(true);
+    setGoogleAuthError('');
+  }, []);
+
+  const handleGoogleAuthExpired = useCallback(() => {
+    clearCachedGoogleAccessToken();
+    setGoogleToken(null);
+    setNeedsGoogleAuth(true);
+  }, []);
+
   // Record activity & enforce Automatic Idle Lock
   const triggerLockNow = useCallback(() => {
     const currentY = window.scrollY;
     setShowSettings(false);
+    setShowGmailModal(false);
     setAppState((prev) => {
       if (!prev.currentUserId || prev.isLocked) return prev;
       return {
@@ -498,6 +567,22 @@ export default function App() {
 
             {/* Right: Session & Utility Controls */}
             <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowGmailModal(true)}
+                className={`inline-flex items-center gap-1.5 min-h-[38px] rounded-xl border px-2.5 py-1.5 text-xs font-medium cursor-pointer ${
+                  googleToken && !needsGoogleAuth
+                    ? 'border-emerald-400 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200'
+                    : 'border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-alt)]'
+                }`}
+                title="Gmail — Send Reports & Inbox"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">
+                  {googleToken && !needsGoogleAuth ? 'Gmail Connected' : 'Gmail'}
+                </span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setPrintMode('batch')}
@@ -1408,6 +1493,20 @@ export default function App() {
               </div>
             </section>
 
+            {/* Gmail Integration (Send Evaluation Report & Read/Search Inbox) */}
+            <GmailPanel
+              activeStudent={activeStudent}
+              examinerName={activeExaminerName}
+              accessToken={googleToken}
+              googleEmail={googleUser?.email ?? null}
+              needsAuth={needsGoogleAuth}
+              isLoggingIn={isGoogleLoggingIn}
+              authError={googleAuthError}
+              onLogin={handleGoogleLogin}
+              onLogout={handleGoogleLogout}
+              onAuthExpired={handleGoogleAuthExpired}
+            />
+
             {/* Student Complaints, Appeals, Reclamations & Post-Appeal Procedure Concerns */}
             <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6 space-y-4">
               <div className="flex items-center gap-2">
@@ -1597,6 +1696,41 @@ export default function App() {
           </div>
         ) : null}
       </main>
+
+      {showGmailModal ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Gmail Workspace"
+        >
+          <div className="w-full max-w-4xl my-8 space-y-2">
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowGmailModal(false)}
+                aria-label="Close Gmail"
+                className="inline-flex items-center gap-1.5 min-h-[36px] rounded-xl border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-alt)] px-3 py-1.5 text-xs font-semibold shadow-sm cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+                <span>Close Gmail</span>
+              </button>
+            </div>
+            <GmailPanel
+              activeStudent={activeStudent}
+              examinerName={activeExaminerName}
+              accessToken={googleToken}
+              googleEmail={googleUser?.email ?? null}
+              needsAuth={needsGoogleAuth}
+              isLoggingIn={isGoogleLoggingIn}
+              authError={googleAuthError}
+              onLogin={handleGoogleLogin}
+              onLogout={handleGoogleLogout}
+              onAuthExpired={handleGoogleAuthExpired}
+            />
+          </div>
+        </div>
+      ) : null}
 
       {showSettings ? (
         <SettingsModal

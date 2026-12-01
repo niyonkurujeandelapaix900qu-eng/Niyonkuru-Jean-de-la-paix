@@ -160,7 +160,10 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;');
 }
 
-export function downloadStudentReportHtml(student: StudentEvaluation, examinerName: string): void {
+export function buildStudentReportHtmlDocument(
+  student: StudentEvaluation,
+  examinerName: string
+): { filename: string; html: string } {
   const report = buildSharedReportPayload(student, examinerName);
   const proc = PROCEDURES_A_TO_L[report.procedureCode];
   const allSections = [
@@ -273,15 +276,24 @@ export function downloadStudentReportHtml(student: StudentEvaluation, examinerNa
 </body>
 </html>`;
 
-  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
   const safeSlug = (report.metadata.studentName || report.metadata.registrationNumber || 'student')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_|_$/g, '');
+
+  return {
+    filename: `Student_Report_${safeSlug || 'lape'}.html`,
+    html,
+  };
+}
+
+export function downloadStudentReportHtml(student: StudentEvaluation, examinerName: string): void {
+  const { filename, html } = buildStudentReportHtmlDocument(student, examinerName);
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = `Student_Report_${safeSlug || 'lape'}.html`;
+  anchor.download = filename;
   document.body.appendChild(anchor);
   anchor.click();
   document.body.removeChild(anchor);
