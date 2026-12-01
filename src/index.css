@@ -1,0 +1,69 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg: #f4f8fa;
+  --surface: #ffffff;
+  --surface-alt: #ebf2f5;
+  --text: #14212b;
+  --muted: #4a5b68;
+  --border: #d5e1e7;
+  --primary: #0f5c6e;
+  --primary-dark: #0a3f4c;
+  --accent: #b0294e;
+  --success: #167a4b;
+  --warning: #a16207;
+}
+
+.dark {
+  --bg: #0b1419;
+  --surface: #111f27;
+  --surface-alt: #162832;
+  --text: #edf4f7;
+  --muted: #a3b8c5;
+  --border: #233945;
+  --primary: #4cb7cc;
+  --primary-dark: #2b8ea3;
+  --accent: #e55b80;
+  --success: #34b67a;
+  --warning: #eab308;
+}
+
+html {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg);
+  color: var(--text);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-size: 10.5pt;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-page-break {
+    break-before: page;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid;
+  }
+}
